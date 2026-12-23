@@ -13,10 +13,6 @@
  * - Benjamin Uribe
  * ============================================================ */
 
-/* 
- * OBTENER DIRECTORIO DEL ARCHIVO FUENTE EN TIEMPO DE COMPILACIÓN
- * AUTOR: Max Coñoman
- */
 static char base_dir[PATH_MAX];
 __attribute__((constructor))
 static void init_base_dir(void) {
@@ -27,7 +23,6 @@ static void init_base_dir(void) {
     free(path);
 }
 
-/* RUTAS - AUTOR: Max Coñoman */
 static char ruta_original[PATH_MAX];
 static char dir_respaldos[PATH_MAX];
 static char ruta_respaldo[PATH_MAX];
@@ -43,7 +38,6 @@ static void construir_rutas(void) {
 #define ARCHIVO_RESPALDO     ruta_respaldo
 #define ARCHIVO_TEMPORAL     ruta_temporal
 
-/* CREAR DOCUMENTO - AUTOR: Max Coñoman */
 int crearDocumento(void) {
     FILE *archivo = fopen(ARCHIVO_ORIGINAL, "w");
     if (archivo == NULL) { perror("Error al crear calificaciones.txt"); return -1; }
@@ -64,10 +58,6 @@ int crearDocumento(void) {
     printf("[OK] Archivo '%s' creado con %d registros.\n", ARCHIVO_ORIGINAL, total);
     return 0;
 }
-
-/* ============================================================
- * SISTEMA DE RESPALDOS - AUTOR: Thomas Innocenti
- * ============================================================ */
 
 int crearDirectorioRespaldos(void) {
     struct stat info;
@@ -103,11 +93,52 @@ int generarRespaldo(void) {
     return 0;
 }
 
+/* ============================================================
+ * VERIFICACION, INTEGRIDAD, SIMULACION Y RESTAURACION - AUTOR: Martin
+ * ============================================================ */
+
+int verificarIntegridad(const char *ruta1, const char *ruta2) {
+    FILE *f1 = fopen(ruta1, "rb");
+    FILE *f2 = fopen(ruta2, "rb");
+    if (f1 == NULL || f2 == NULL) { perror("Error al abrir archivos para verificar integridad"); if (f1) fclose(f1); if (f2) fclose(f2); return 0; }
+    int c1, c2, iguales = 1;
+    do { c1 = fgetc(f1); c2 = fgetc(f2); if (c1 != c2) { iguales = 0; break; } } while (c1 != EOF && c2 != EOF);
+    fclose(f1); fclose(f2);
+    return iguales;
+}
+
+int simularPerdida(void) {
+    FILE *archivo = fopen(ARCHIVO_ORIGINAL, "w");
+    if (archivo == NULL) { perror("Error al modificar calificaciones.txt"); return -1; }
+    fprintf(archivo, "Juan Perez, 6.5\n");
+    fprintf(archivo, "Maria Gonzalez, 5.8\n");
+    fprintf(archivo, "Lucas Almonacid, 6.9\n");
+    if (fclose(archivo) != 0) { perror("Error al cerrar calificaciones.txt tras simular perdida"); return -1; }
+    printf("\n[ALERTA] Perdida simulada: '%s' fue modificado y perdio registros.\n", ARCHIVO_ORIGINAL);
+    return 0;
+}
+
+int restaurarDocumento(void) {
+    if (copiarArchivo(ARCHIVO_RESPALDO, ARCHIVO_TEMPORAL) != 0) { printf("[ERROR] Fallo la copia al archivo temporal.\n"); return -1; }
+    if (rename(ARCHIVO_TEMPORAL, ARCHIVO_ORIGINAL) != 0) { perror("Error al reemplazar el archivo original con el temporal"); return -1; }
+    printf("[OK] Documento '%s' restaurado desde '%s'.\n", ARCHIVO_ORIGINAL, ARCHIVO_RESPALDO);
+    return 0;
+}
+
+int mostrarContenido(const char *ruta) {
+    FILE *archivo = fopen(ruta, "r");
+    char linea[256];
+    int contador = 0;
+    if (archivo == NULL) { perror("Error al abrir el archivo para lectura"); return -1; }
+    printf("\n--- Contenido de '%s' ---\n", ruta);
+    while (fgets(linea, sizeof(linea), archivo) != NULL) { contador++; printf("%2d. %s", contador, linea); }
+    printf("----------------------------------------\n");
+    printf("Total de registros leidos: %d\n", contador);
+    fclose(archivo);
+    return 0;
+}
+
 /* Forward declarations */
-extern int verificarIntegridad(const char *, const char *);
-extern int simularPerdida(void);
-extern int restaurarDocumento(void);
-extern int mostrarContenido(const char *);
 extern int consultarPermisos(const char *);
 extern int modificarPermisos(const char *, mode_t);
 
@@ -118,6 +149,21 @@ int main(void) {
 
     if (crearDocumento() != 0) return 1;
     if (generarRespaldo() != 0) return 1;
-    printf("[PENDIENTE] Integridad, simulacion, restauracion, permisos\n");
+
+    if (verificarIntegridad(ARCHIVO_ORIGINAL, ARCHIVO_RESPALDO)) {
+        printf("[OK] Verificacion inicial: el respaldo coincide con el original.\n");
+    } else { printf("[ERROR] El respaldo no coincide con el original.\n"); return 1; }
+
+    if (simularPerdida() != 0) return 1;
+    mostrarContenido(ARCHIVO_ORIGINAL);
+
+    if (restaurarDocumento() != 0) return 1;
+    mostrarContenido(ARCHIVO_ORIGINAL);
+
+    if (verificarIntegridad(ARCHIVO_ORIGINAL, ARCHIVO_RESPALDO)) {
+        printf("[OK] Verificacion post-restauracion: se recuperaron los 15 registros originales.\n");
+    } else { printf("[ERROR] Los registros restaurados no coinciden con el respaldo.\n"); return 1; }
+
+    printf("[PENDIENTE] Permisos (stat/chmod) - siguiente commit\n");
     return 0;
 }
