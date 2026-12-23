@@ -93,10 +93,6 @@ int generarRespaldo(void) {
     return 0;
 }
 
-/* ============================================================
- * VERIFICACION, INTEGRIDAD, SIMULACION Y RESTAURACION - AUTOR: Martin
- * ============================================================ */
-
 int verificarIntegridad(const char *ruta1, const char *ruta2) {
     FILE *f1 = fopen(ruta1, "rb");
     FILE *f2 = fopen(ruta2, "rb");
@@ -138,9 +134,32 @@ int mostrarContenido(const char *ruta) {
     return 0;
 }
 
-/* Forward declarations */
-extern int consultarPermisos(const char *);
-extern int modificarPermisos(const char *, mode_t);
+/* ============================================================
+ * GESTIÓN DE PERMISOS - AUTOR: Benjamin Uribe
+ * ============================================================ */
+
+void imprimirDesglosePermisos(mode_t modo) {
+    printf("  Propietario: %c%c%c\n", (modo & S_IRUSR) ? 'r' : '-', (modo & S_IWUSR) ? 'w' : '-', (modo & S_IXUSR) ? 'x' : '-');
+    printf("  Grupo:       %c%c%c\n", (modo & S_IRGRP) ? 'r' : '-', (modo & S_IWGRP) ? 'w' : '-', (modo & S_IXGRP) ? 'x' : '-');
+    printf("  Otros:       %c%c%c\n", (modo & S_IROTH) ? 'r' : '-', (modo & S_IWOTH) ? 'w' : '-', (modo & S_IXOTH) ? 'x' : '-');
+}
+
+int consultarPermisos(const char *ruta) {
+    struct stat informacion;
+    if (stat(ruta, &informacion) != 0) { perror("Error al consultar permisos con stat"); return -1; }
+    printf("\n--- Atributos de '%s' ---\n", ruta);
+    printf("Tamano: %ld bytes\n", (long)informacion.st_size);
+    printf("UID: %d | GID: %d\n", informacion.st_uid, informacion.st_gid);
+    printf("Permisos (octal): %04o\n", informacion.st_mode & 0777);
+    imprimirDesglosePermisos(informacion.st_mode);
+    return 0;
+}
+
+int modificarPermisos(const char *ruta, mode_t nuevos_permisos) {
+    if (chmod(ruta, nuevos_permisos) != 0) { perror("Error al modificar permisos con chmod"); return -1; }
+    printf("\n[OK] Permisos de '%s' actualizados a %04o.\n", ruta, nuevos_permisos & 0777);
+    return 0;
+}
 
 int main(void) {
     construir_rutas();
@@ -164,6 +183,9 @@ int main(void) {
         printf("[OK] Verificacion post-restauracion: se recuperaron los 15 registros originales.\n");
     } else { printf("[ERROR] Los registros restaurados no coinciden con el respaldo.\n"); return 1; }
 
-    printf("[PENDIENTE] Permisos (stat/chmod) - siguiente commit\n");
+    consultarPermisos(ARCHIVO_ORIGINAL);
+    if (modificarPermisos(ARCHIVO_ORIGINAL, 0640) != 0) return 1;
+    consultarPermisos(ARCHIVO_ORIGINAL);
+
     return 0;
 }
